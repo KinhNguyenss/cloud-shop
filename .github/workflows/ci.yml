@@ -1,10 +1,14 @@
-name: CloudKicks CI
+name: CloudKicks CI/CD
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check-frontend:
@@ -18,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm test
@@ -36,7 +40,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm test
@@ -44,3 +48,81 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  deploy-convex:
+    name: CD 1 - Deploy Convex Production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check-frontend, check-backend]
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Deploy Convex schema and functions
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy --typecheck enable --message "GitHub Actions deploy ${{ github.sha }}"
+
+  deploy-backend:
+    name: CD 2 - Deploy NestJS on Render
+    needs: [deploy-convex]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger Render Deploy Hook
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+      - name: Wait for Render to serve new commit on /health
+        run: |
+          EXPECTED="${{ github.sha }}"
+          for i in $(seq 1 36); do
+            BODY=$(curl -fsS --max-time 25 https://cloud-shop-jhn0.onrender.com/health || true)
+            echo "Attempt $i/36: $BODY"
+            if echo "$BODY" | grep -q "$EXPECTED"; then
+              echo "Render is live on commit $EXPECTED"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Timed out waiting for Render to serve $EXPECTED"
+          exit 1
+
+  deploy-frontend:
+    name: CD 3 - Deploy Next.js on Vercel
+    needs: [deploy-backend]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g vercel@latest
+      - name: Pull, build, and deploy prebuilt app from repo root
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
+          vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
+          vercel deploy --prebuilt --prod --token="${{ secrets.VERCEL_TOKEN }}"
+
+  smoke-test:
+    name: CD 4 - Post-Deploy Smoke Test
+    needs: [deploy-frontend]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Verify Frontend, Proxy, Backend, and Convex end-to-end
+        run: |
+          curl -fsS --retry 3 --retry-delay 5 https://cloud-shop-jhn0.onrender.com/health | grep -q '"status":"ok"'
+          curl -fsS --retry 3 --retry-delay 5 https://cloud-shop-fe.vercel.app/ > /dev/null
+          curl -fsS --retry 3 --retry-delay 5 https://cloud-shop-fe.vercel.app/api/products | grep -q '"variants"'
+          curl -fsS --retry 3 --retry-delay 5 https://cloud-shop-fe.vercel.app/api/categories | grep -q '"slug"'
+          echo "All 3 tiers verified healthy on commit ${{ github.sha }}"
