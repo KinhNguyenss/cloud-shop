@@ -9,3 +9,20 @@ coverage
 .DS_Store
 npm-debug.log*
 *.log
+
+# Local secrets and key backups (never commit)
+key/
+**/key/
+*.pem
+*.key
+
+# AI tooling and local agent skills
+.agents/
+.claude/
+**/.agents/
+**/.claude/
+AGENTS.md
+**/AGENTS.md
+**/CLAUDE.md
+**/skills-lock.json
+backend/convex/_generated/ai/
