@@ -377,7 +377,7 @@ function Storefront({
             <section className="hero" aria-labelledby="hero-title">
               <div className="hero-copy">
                 <p className="eyebrow">
-                  <span className="small-line" /> YOUR STYLE. YOUR MOVE.
+                  <span className="small-line" /> YOUR STYLE. YOUR MOVE. VKU DEMO 2026
                 </p>
                 <h1 id="hero-title">
                   Bước đi phong cách.
@@ -826,8 +826,8 @@ function ProductDetail({
 }) {
   const [variantId, setVariantId] = useState(
     initialVariantId ??
-      product.variants.find((v) => v.sizes.some((s) => s.stock > 0))?._id ??
-      product.variants[0]._id,
+    product.variants.find((v) => v.sizes.some((s) => s.stock > 0))?._id ??
+    product.variants[0]._id,
   );
   const variant =
     product.variants.find((v) => v._id === variantId) ?? product.variants[0];
