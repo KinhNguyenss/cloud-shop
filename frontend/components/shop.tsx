@@ -377,7 +377,7 @@ function Storefront({
             <section className="hero" aria-labelledby="hero-title">
               <div className="hero-copy">
                 <p className="eyebrow">
-                  <span className="small-line" /> YOUR STYLE. YOUR MOVE. VKU DEMO 2026
+                  <span className="small-line" /> YOUR STYLE. YOUR MOVE.
                 </p>
                 <h1 id="hero-title">
                   Bước đi phong cách.
